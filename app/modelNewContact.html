@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>New Contact Action</title>
+    <link href="./css/main.css" rel="stylesheet" />
+</head>
+
+<body class="popup">
+    <h1>
+        New Contact Action
+    </h1>
+    <section>
+        <p>
+            This contact was created automatically when the ticket was opened.
+            Search for an existing contact to merge, or create a new one.
+        </p>
+
+        <p>Select an existing contact to merge with:</p>
+        <div class="lookup-container">
+            <input type="text" id="search-contact" placeholder="Search contacts..." autocomplete="off" />
+            <div id="contact-dropdown" class="lookup-dropdown" style="display: none;"></div>
+        </div>
+        <button id="merge-confirm" type="button">Merge and Save</button>
+        <button id="create-btn" type="button">Create new contact for <span class="span-bold"
+                id="contact-name"></span></button>
+    </section>
+
+    <script src="https://js.zohostatic.com/support/developer_sdk/v1/js/ZohoDeskClientSDK.min.js"></script>
+    <script>
+        window.onload = function () {
+
+            ZOHODESK.extension.onload().then(() => {
+
+                ZOHODESK.invoke("RESIZE", { height: "90%", width: "50%" });
+
+                const contactName = document.getElementById("contact-name");
+                const searchInput = document.getElementById("search-contact");
+                const dropdown = document.getElementById("contact-dropdown");
+                let selectedContactId = null;
+
+                // Helper: GET org ID
+                const getOrgId = () => ZOHODESK.get("portal.id").then(res => res["portal.id"]);
+
+                // Helper: GET ticket contact ID
+                const getContactId = () => ZOHODESK.get("ticket.contactId").then(res => res["ticket.contactId"]);
+
+                // Helper: Request contact info
+                const fetchContact = (contactId, orgID) => ZOHODESK.request({
+                    url: `https://desk.zoho.com/api/v1/contacts/${contactId}?include=accounts`,
+                    headers: { 'Content-Type': 'application/json' },
+                    type: 'GET',
+                    data: { orgId: orgID },
+                    connectionLinkName: "zohodesk2",
+                    postBody: {}
+                }).then(res => JSON.parse(JSON.parse(res).response).statusMessage);
+
+                // Helper get all tickets for a contact
+                const fetchTicketsForContact = (contactId, orgID) => ZOHODESK.request({
+                    url: `https://desk.zoho.com/api/v1/contacts/${contactId}/tickets`,
+                    headers: { "Content-Type": "application/json" },
+                    type: "GET",
+                    data: { orgId: orgID },
+                    connectionLinkName: "zohodesk2",
+                    postBody: {}
+                }).then(res => JSON.parse(JSON.parse(res).response).statusMessage.data);
+
+                //Helper Reassign all tickets from a contact to a new contact
+                const reassignAllTickets = async (oldContactId, newContactId, orgID) => {
+                    const tickets = await fetchTicketsForContact(oldContactId, orgID);
+                    for (const ticket of tickets) {
+                        await ZOHODESK.request({
+                            url: `https://desk.zoho.com/api/v1/tickets/${ticket.id}`,
+                            headers: { "Content-Type": "application/json" },
+                            type: "PATCH",
+                            postBody: JSON.stringify({ contactId: newContactId }),
+                            connectionLinkName: "zohodesk2",
+                            data: { orgId: orgID }
+                        });
+                    }
+                };
+
+
+                // Helper search contacts
+                const searchContacts = (query, orgID) => ZOHODESK.request({
+                    url: `https://desk.zoho.com/api/v1/contacts/search?_all=${encodeURIComponent(query)}`,
+                    headers: { 'Content-Type': 'application/json' },
+                    type: 'GET',
+                    data: { orgId: orgID },
+                    connectionLinkName: "zohodesk2",
+                    postBody: {}
+                }).then(res => JSON.parse(JSON.parse(res).response).statusMessage.data);
+
+
+
+                // Helper show popup
+                const showPopup = (title, message, type = "error") => {
+                    ZOHODESK.showpopup({
+                        title,
+                        content: message,
+                        type,
+                        contentType: "html",
+                        color: type === "error" ? "red" : type === "success" ? "green" : "blue",
+                        okText: "OK"
+                    });
+                };
+
+                //Main Flow
+                getOrgId().then(orgID => {
+                    getContactId().then(contactId => {
+                        fetchContact(contactId, orgID).then(contactInfo => {
+                            ZOHODESK.get('ticket').then(ticketInfo => {
+                                contactName.innerText = ticketInfo.ticket.contactName;
+                            });
+
+                            // Search contacts
+                            searchInput.addEventListener('input', () => {
+                                searchInput.classList.remove('selected');
+                                selectedContactId = null;
+                                const query = searchInput.value.trim();
+                                if (query.length < 3) {
+                                    dropdown.style.display = "none";
+                                    dropdown.innerHTML = '';
+                                    return;
+                                }
+
+                                searchContacts(query, orgID).then(results => {
+                                    dropdown.innerHTML = '';
+                                    if (!results || results.length === 0) {
+                                        dropdown.style.display = "none";
+                                        return;
+                                    }
+
+                                    results.forEach(contact => {
+                                        const item = document.createElement('div');
+                                        item.classList.add('lookup-item');
+                                        item.dataset.contactId = contact.id;
+
+                                        const initials = (contact.firstName?.charAt(0) || '') + (contact.lastName?.charAt(0) || '');
+
+                                        item.innerHTML = `
+                                                <div class="lookup-avatar">${initials}</div>
+                                                <div class="lookup-details">
+                                                    <div class="lookup-name">${contact.firstName || ''} ${contact.lastName || ''}</div>
+                                                    ${contact.accountName ? `<div class="lookup-subtext">${contact.accountName}</div>` : ''}
+                                                    ${contact.email ? `<div class="lookup-subtext">${contact.email}</div>` : ''}
+                                                    ${contact.phone ? `<div class="lookup-subtext">${contact.phone}</div>` : ''}
+                                                </div>`;
+
+                                        dropdown.appendChild(item);
+                                    });
+                                    dropdown.style.display = "block";
+                                });
+                                if (dropdown.children.length > 0) dropdown.style.display = "block";
+                            });
+
+                            // Click handler for selecting a contact
+                            document.addEventListener('click', e => {
+                                if (e.target.closest('.lookup-item')) {
+                                    const selected = e.target.closest('.lookup-item');
+                                    selectedContactId = selected.dataset.contactId;
+                                    searchInput.value = selected.querySelector('.lookup-name').innerText;
+                                    dropdown.style.display = "none";
+                                    searchInput.classList.add('selected');
+                                } else if (!e.target.closest('.lookup-container')) {
+                                    searchInput.classList.remove('selected');
+                                    dropdown.style.display = "none";
+                                    if (!selectedContactId) searchInput.value = "";
+                                }
+                            });
+
+                            // Merge button
+                            document.getElementById('merge-confirm').addEventListener('click', () => {
+                                if (!selectedContactId) {
+                                    searchInput.value = "";
+                                    showPopup("Merge Error", "Please select a contact to merge with.");
+                                    return;
+                                }
+
+                                // Fetch only the selected contact now
+                                fetchContact(selectedContactId, orgID).then(selected => {
+                                    const updatePayload = {};
+                                    let error = false;
+
+                                    const newEmail = contactInfo.email;
+                                    const newPhone = contactInfo.phone || contactInfo.mobile;
+
+                                    // EMAIL LOGIC
+                                    if (newEmail) {
+                                        if (!selected.email) updatePayload.email = newEmail;
+                                        else if (!selected.secondaryEmail && selected.email !== newEmail) updatePayload.secondaryEmail = newEmail;
+                                        else if (selected.email === newEmail || selected.secondaryEmail === newEmail) {
+                                            // already exists, skip
+                                        } else {
+                                            showPopup("Merge Error", "Selected contact already has both primary and secondary emails.");
+                                            error = true;
+                                        }
+                                    }
+
+                                    // PHONE LOGIC
+                                    if (newPhone) {
+                                        if (!selected.phone) updatePayload.phone = newPhone;
+                                        else if (!selected.mobile) updatePayload.mobile = newPhone;
+                                        else if (!selected.cf?.cf_alternitive_phone) {
+                                            updatePayload.cf = updatePayload.cf || {};
+                                            updatePayload.cf.cf_alternitive_phone = newPhone;
+                                        } else if (
+                                            [selected.phone, selected.mobile, selected.cf.cf_alternitive_phone].includes(newPhone)
+                                        ) {
+                                            // skip duplicate
+                                        } else {
+                                            showPopup("Merge Error", "Selected contact already has phone, mobile, and alternative phone.");
+                                            error = true;
+                                        }
+                                    }
+
+                                    if (error) return;
+
+                                    // Update, reassign, and delete
+                                    ZOHODESK.request({
+                                        url: `https://desk.zoho.com/api/v1/contacts/${selectedContactId}`,
+                                        headers: { 'Content-Type': 'application/json' },
+                                        type: 'PATCH',
+                                        postBody: JSON.stringify(updatePayload),
+                                        connectionLinkName: "zohodesk2",
+                                        data: { orgId: orgID }
+                                    }).then(() => {
+                                        // Reassign ticket
+                                        reassignAllTickets(contactId, selectedContactId, orgID).then(() => {
+                                            // Delete original contact
+                                            ZOHODESK.request({
+                                                url: `https://desk.zoho.com/api/v1/contacts/moveToTrash`,
+                                                headers: { 'Content-Type': 'application/json' },
+                                                type: 'POST',
+                                                data: { orgId: orgID },
+                                                connectionLinkName: "zohodesk2",
+                                                postBody: {
+                                                    "contactIds": [contactId]
+                                                }
+                                            }).then(() => {
+                                                showPopup("✅ Merge Complete", "Contact merged successfully.", "success");
+                                                ZOHODESK.invoke("MODAL_CLOSE");
+                                            });
+                                        });
+                                    }).catch(err => {
+                                        console.error("Update error", err);
+                                        showPopup("❌ Update Failed", "Could not update the contact.");
+                                    });
+                                });
+                            });
+                        });
+
+                        // Create new contact
+                        document.getElementById('create-btn').addEventListener('click', () => {
+                            ZOHODESK.invoke("MODAL_CLOSE");
+                            ZOHODESK.invoke("ROUTE_TO", {
+                                entity: "contact",
+                                id: contactId,
+                                page: "edit"
+                            });
+                        });
+                    }).catch(console.error);
+                });
+
+            });
+        };
+    </script>
+</body>
+
+</html>

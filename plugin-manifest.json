@@ -1,0 +1,52 @@
+{
+  "locale": ["en"],
+  "service": "DESK",
+  "storage": true,
+  "modules": {
+    "widgets": [
+      {
+        "title": "OneBill",
+        "location": "desk.ticket.detail.subtab",
+        "url": "/app/obwidget.html",
+        "name": "OneBill",
+        "logo": "/app/img/ob_icon.png",
+        "icon": "/app/img/ob_icon.png"
+      },
+      {
+        "location": "desk.ticket.detail.rightpanel",
+        "url": "/app/background.html",
+        "name": "Related Tickets",
+        "logo": "/app/img/icon.png",
+        "icon": "/app/img/icon.png"
+      }
+    ]
+  },
+  "cspDomains": {
+    "connect-src": ["https://ob.theteklink.com"]
+  },
+  "zohoAuthorisation": {
+    "type": "connectors",
+    "connectionLinkName": "zohodesk2",
+    "connectionName": "Zoho Desk",
+    "serviceName": "zlabs_integration",
+    "userAccess": false,
+    "isUserDefinedService": false,
+    "sharedBy": "821961013",
+    "scope": [
+      "Desk.basic.ALL",
+      "Desk.contacts.ALL",
+      "Desk.custommodule.ALL",
+      "Desk.extensions.ALL",
+      "Desk.search.READ",
+      "Desk.settings.ALL",
+      "Desk.tickets.ALL"
+    ]
+  },
+  "connectors": [],
+  "config": [],
+  "moduleSupport": true,
+  "whiteListedDomains": [
+    "https://desk.zoho.com",
+    "https://ob.theteklink.com"
+  ]
+}

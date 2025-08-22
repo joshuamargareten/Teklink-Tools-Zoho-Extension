@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Zoho Desk - Apps</title>
+</head>
+
+<body>
+    <iframe id="pbxframe" src="" frameborder="0" style="width: 98vw; height: 96vh;"></iframe>
+
+    <script src="https://js.zohostatic.com/support/developer_sdk/v1/js/ZohoDeskClientSDK.min.js"></script>
+    <script src="./js/functions.js"></script>
+    <script>
+
+        // Get Elements
+        const frameElement = document.getElementById("pbxframe");
+
+        // Main Flow
+        document.addEventListener("TEKLINK_READY", async () => {
+            const account = await TEKLINK.fetchAccount()
+            const accountNumber = account.cf.cf_account_number;
+            const domainUrl = `https://ob.theteklink.com/bss/customer/accountSummary/${accountNumber}`;
+            frameElement.src = domainUrl;
+        });
+
+    </script>
+
+    <!-- Optional: Extension JS for custom logic -->
+    <script src="./js/extension.js" charset="utf-8"></script>
+</body>
+
+</html>

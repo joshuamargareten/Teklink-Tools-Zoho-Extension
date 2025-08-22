@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+    <link href="./css/main.css" rel="stylesheet" />
+    <style>
+        .status-open {
+            color: green;
+        }
+
+        .status-onhold {
+            color: orange;
+        }
+
+        .status-closed {
+            color: red;
+        }
+
+        .status-other {
+            color: gray;
+        }
+
+        .read {
+            font-weight: 100;
+        }
+
+        .unread {
+            font-weight: bold;
+        }
+
+        section {
+            padding: 5px;
+        }
+
+        section>h1 {
+            padding: 8px 10px 10px 10px;
+            font-size: 1em;
+            margin: 0;
+        }
+
+        section>div {
+            margin-bottom: 0;
+            padding: 0px 10px 0px 10px;
+        }
+
+        .ticket-item {
+            cursor: pointer;
+            border-radius: 6px;
+        }
+
+        .ticket-item:hover {
+            background: #f7f9fc;
+        }
+
+        .ticket-item:focus {
+            outline: 2px solid #1a73e8;
+        }
+    </style>
+
+</head>
+
+
+<body style="font-family: sans-serif; margin: 0; padding: 15px; color: #333;">
+    <div class="related-tickets">
+        <div id="tickets-list">Loading related tickets...</div>
+    </div>
+
+
+
+    <script src="https://js.zohostatic.com/support/developer_sdk/v1/js/ZohoDeskClientSDK.min.js"></script>
+    <script src="./js/functions.js"></script>
+    <script>
+
+        document.addEventListener("TEKLINK_READY", async () => {
+
+            const ticketsContainer = document.getElementById("tickets-list");
+
+            const fetchRelatedTickets = async () => {
+                ticketsContainer.innerHTML = "Loading related tickets...";
+                await TEKLINK.init();
+                const contact = await TEKLINK.fetchContact();
+                const account = await TEKLINK.fetchAccount();
+                const currentTicket = await ZOHODESK.get("ticket");
+                const currentTicketId = currentTicket.ticket.id;
+                const iso = (date) => date.toISOString();
+
+                const to = new Date();
+                const from = new Date(to.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+                const contactOpenTickets = await TEKLINK.searchTickets({
+                    status: '${open},${onhold}',
+                    contactId: contact.id,
+                    limit: 10
+                });
+                const accountOpenTickets = account.id ? await TEKLINK.searchTickets({
+                    status: '${open},${onhold}',
+                    accountId: account.id,
+                    limit: 10
+                }) : [];
+                const contactClosedTickets = await TEKLINK.searchTickets({
+                    status: '${closed}',
+                    modifiedTimeRange: `${iso(from)},${iso(to)}`,
+                    contactId: contact.id,
+                    limit: 10
+                });
+                const accountClosedTickets = account.id ? await TEKLINK.searchTickets({
+                    status: '${closed}',
+                    modifiedTimeRange: `${iso(from)},${iso(to)}`,
+                    accountId: account.id,
+                    limit: 10
+                }) : [];
+
+                const seen = new Set();
+                const allTickets = [...contactOpenTickets, ...accountOpenTickets, ...contactClosedTickets, ...accountClosedTickets]
+                    .filter(t => {
+                        if (t.id === currentTicketId) return false;
+                        if (seen.has(t.id)) return false;
+                        seen.add(t.id);
+                        return true;
+                    });
+
+
+                if (allTickets.length === 0) {
+                    ticketsContainer.innerText = "No related tickets found.";
+                    return;
+                }
+
+                ticketsContainer.innerHTML = "";
+                allTickets.forEach(ticket => {
+                    const date = new Date(ticket.createdTime);
+                    const formattedDate = date.toLocaleString('en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                        hour12: true
+                    }).replace(',', '');
+                    const div = document.createElement("div");
+                    div.innerHTML = `
+                        <section class="ticket-item">
+                            <h1 class="${ticket.isRead ? 'read' : 'unread'}">
+                                ${ticket.subject ? ticket.subject : '(no subject)'}
+                            </h1>
+                            <div>
+                                #${ticket.ticketNumber}
+                            </div>
+                            <div>
+                                ${formattedDate}
+                                </div>
+                            <div class="status-${ticket.statusType.replace(' ', '').toLowerCase()}">
+                                    ${ticket.status}
+                                </div>
+                        </section>
+                    `;
+                    div.addEventListener('click', () => {
+                        ZOHODESK.invoke("ROUTE_TO", { entity: "ticket", id: ticket.id, target: "_blank" });
+                    })
+                    ticketsContainer.appendChild(div);
+                });
+            };
+
+            // Helper Account Notes PopUp
+            const restrictionsPopup = async () => {
+                await TEKLINK.init();
+                const account = await TEKLINK.fetchAccount();
+                if (!account || !account.cf) return;
+                if (account.cf.cf_notes?.trim()) {
+                    ZOHODESK.showpopup({
+                        title: "Account Restrictions",
+                        content: account.cf.cf_notes,
+                        type: "alert",
+                        contentType: "html",
+                        color: "red",
+                        okText: "proceed"
+                    })
+                }
+            }
+
+            // Helper Multi Account selector modal
+            const multiAccountModal = async () => {
+                await TEKLINK.init();
+                const ticketId = await ZOHODESK.get('ticket.id');
+                const accounts = await TEKLINK.getContactsAccounts();
+                const dbRecord = await ZOHODESK.get('database', { 'key': ticketId['ticket.id'] });
+                if (accounts.length > 1 && !dbRecord['database.get']?.data) {
+                    console.log(accounts)
+                    TEKLINK.App.instance.modal({
+                        url: '/app/modalAccounts.html',
+                        title: "Select Account"
+                    })
+                }
+            }
+
+            // Helper New Contact Created popup
+            const checkIfNewContact = async () => {
+                await TEKLINK.init();
+                const contact = await TEKLINK.fetchContact();
+                const ticket = await ZOHODESK.get('ticket');
+                const ticketCreated = Math.floor(new Date(ticket.ticket.createdTime).getTime() / 1000);
+                const contactCreated = Math.floor(new Date(contact.createdTime).getTime() / 1000);
+                let contactModified;
+                if (contact.modifiedTime) contactModified = Math.floor(new Date(contact.modifiedTime).getTime() / 1000);
+                if (ticketCreated - contactCreated < 120 && contactCreated - ticketCreated < 120) {
+                    if (!contactModified || contactModified - contactCreated < 120) {
+                        TEKLINK.App.instance.modal({
+                            url: '/app/modelNewContact.html',
+                            title: "Update Contact"
+                        });
+                    }
+                }
+            }
+
+            // Call Restrictions PopUp on ticket open
+            ZOHODESK.get("ticket").then(() => {
+                restrictionsPopup();
+                multiAccountModal();
+                checkIfNewContact();
+                fetchRelatedTickets();
+            });
+            TEKLINK.App.instance.on("ticket_Shift", () => {
+                restrictionsPopup();
+                multiAccountModal();
+                checkIfNewContact();
+                fetchRelatedTickets();
+            });
+
+
+        });
+
+    </script>
+</body>
+
+</html>

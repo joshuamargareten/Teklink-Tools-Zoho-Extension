@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+    <link href="./css/main.css" rel="stylesheet" />
+</head>
+
+<body class="popup">
+
+    <h1>Select Correct Account</h1>
+
+    <section>
+        <div>
+            <p><strong>Subject:</strong> <span id="ticket-subject"></span></p>
+            <p><strong>From:</strong> <span id="contact-info"></span></p>
+            <p><strong>Message:</strong></p>
+            <blockquote id="first-thread" style="background: #f4f4f4; padding: 10px; border-left: 3px solid #ccc;">
+            </blockquote>
+        </div>
+
+        <label for="accounts">Choose an account:</label>
+        <select id="accounts"></select>
+
+        <div id="new-account-search" class="lookup-container" style="display: none;">
+            <input type="text" id="account-search" placeholder="Search accounts..." />
+            <div id="account-dropdown" class="lookup-dropdown"></div>
+        </div>
+        <button id="save-btn">Save</button>
+    </section>
+
+    <script src="https://js.zohostatic.com/support/developer_sdk/v1/js/ZohoDeskClientSDK.min.js"></script>
+    <script src="./js/functions.js"></script>
+    <script>
+
+        // Get Elements 
+        const subjectSpan = document.getElementById("ticket-subject");
+        const contactInfoSpan = document.getElementById("contact-info");
+        const threadBlock = document.getElementById("first-thread");
+        const selectElement = document.getElementById("accounts");
+        const newAccountSearch = document.getElementById("new-account-search");
+        const searchInput = document.getElementById("account-search");
+        const dropdown = document.getElementById("account-dropdown");
+        let selectedNewAccountId = null;
+
+
+        document.addEventListener("TEKLINK_READY", async () => {
+
+            ZOHODESK.invoke("RESIZE", { height: "90%", width: "60%" });
+
+            //Main Flow
+            let ticket = await ZOHODESK.get('ticket');
+            ticket = ticket.ticket;
+            const ticketId = ticket.id;
+            const accounts = await TEKLINK.getContactsAccounts();
+            accounts.forEach(account => {
+                const option = document.createElement('option');
+                option.setAttribute('value', account.id);
+                option.innerText = account.accountName;
+                if (account.accountName === ticket.accountName) option.setAttribute('selected', true);
+                selectElement.appendChild(option);
+            });
+            const dividerOption = document.createElement('option');
+            dividerOption.innerText = '──────────';
+            dividerOption.disabled = true;
+            selectElement.appendChild(dividerOption);
+            const assOption = document.createElement('option');
+            assOption.setAttribute('value', "__new__");
+            assOption.innerText = "➕ Associate to New Account";
+            assOption.className = "option-new-account";
+            selectElement.appendChild(assOption);
+
+            selectElement.addEventListener("change", () => {
+                const value = selectElement.value;
+                if (value === "__new__") {
+                    newAccountSearch.style.display = "block";
+                } else {
+                    newAccountSearch.style.display = "none";
+                    selectedNewAccountId = null;
+                }
+            });
+
+            searchInput.addEventListener("input", async function () {
+                selectedNewAccountId = null;
+                const query = this.value.trim();
+                if (query.length < 3) {
+                    dropdown.style.display = "none";
+                    return;
+                }
+
+                const searchRes = await TEKLINK.searchAccounts(query);
+
+                dropdown.innerHTML = '';
+                if (!searchRes || searchRes.length === 0) {
+                    dropdown.style.display = "none";
+                    return;
+                }
+                searchRes.forEach(acc => {
+                    const item = document.createElement("div");
+                    item.classList.add("lookup-item");
+                    item.innerText = acc.accountName;
+                    item.dataset.id = acc.id;
+                    dropdown.appendChild(item);
+                });
+                dropdown.style.display = "block";
+            });
+
+            document.addEventListener("click", function (e) {
+                if (e.target.closest(".lookup-item")) {
+                    const selected = e.target.closest(".lookup-item");
+                    selectedNewAccountId = selected.dataset.id;
+                    searchInput.value = selected.innerText;
+                    dropdown.style.display = "none";
+                } else if (!e.target.closest(".lookup-container")) {
+                    dropdown.style.display = "none";
+                    if (!selectedNewAccountId) searchInput.value = "";
+                }
+            });
+
+
+            subjectSpan.innerText = ticket.subject;
+            contactInfoSpan.innerText = ticket.contactName + " — " + (ticket.email || ticket.phone || "");
+            // First thread
+            const threads = await TEKLINK.fetchThreads();
+            const firstRelevant = threads.findLast(t =>
+                t.direction === "in" && t.channel === "EMAIL" && t.visibility === "public"
+            );
+            if (firstRelevant) {
+                TEKLINK.fetchThreadById(firstRelevant.id).then(thread => {
+                    threadBlock.innerHTML = thread.content;
+                })
+            } else {
+                threadBlock.innerText = "(No thread found)";
+            }
+
+            document.getElementById("save-btn").addEventListener("click", async function () {
+                const selectedAccountId = selectElement.value;
+                if (!selectedAccountId) {
+                    ZOHODESK.showpopup({
+                        title: "No Account Selected",
+                        content: "Please select an account before saving.",
+                        type: "error",
+                        color: "red",
+                        okText: "OK",
+                        contentType: "html",
+                    });
+                    return;
+                }
+
+                if (selectedAccountId === "__new__") {
+                    if (!selectedNewAccountId) {
+                        ZOHODESK.showpopup({
+                            title: "Missing Selection",
+                            content: "Please select an account from search results.",
+                            type: "error",
+                            color: "red",
+                            contentType: "html"
+                        });
+                        return;
+                    }
+
+                    const contactId = await ZOHODESK.get("ticket.contactId").then(res => res["ticket.contactId"]);
+
+                    const assAccountReq = await ZOHODESK.request({
+                        url: `https://desk.zoho.com/api/v1/contacts/${contactId}/associateAccounts`,
+                        type: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        connectionLinkName: "zohodesk2",
+                        data: { orgId: TEKLINK.orgId },
+                        postBody: JSON.stringify({
+                            data: [{ id: selectedNewAccountId, isAccountTicketsViewable: true }]
+                        }),
+                    })
+                    console.log(contactId, assAccountReq)
+                } else {
+                    selectedNewAccountId = selectedAccountId;
+                }
+
+                ZOHODESK.request({
+                    url: `https://desk.zoho.com/api/v1/tickets/${ticketId}`,
+                    type: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    connectionLinkName: "zohodesk2",
+                    data: { orgId: TEKLINK.orgId },
+                    postBody: JSON.stringify({ accountId: selectedNewAccountId }),
+                }).then(() => {
+                    ZOHODESK.invoke("MODAL_CLOSE");
+                    ZOHODESK.set('database', { key: ticketId, value: { account_selected: true }, queriableValue: ticketId }).then(function (response) {
+
+                    }).catch(function (err) {
+                        console.log(err)
+                    });
+                    ZOHODESK.showpopup({
+                        title: "Success",
+                        content: "Ticket account updated.",
+                        type: "success",
+                        color: "green",
+                        okText: "Close",
+                        contentType: "html",
+                    }).then(() => {
+
+                    });
+                });
+            });
+        });
+    </script>
+</body>
+
+</html>
