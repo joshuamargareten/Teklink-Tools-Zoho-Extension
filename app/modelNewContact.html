@@ -134,6 +134,7 @@
                                     }
 
                                     results.forEach(contact => {
+                                        if (String(contact.id) === String(contactId)) return;
                                         const item = document.createElement('div');
                                         item.classList.add('lookup-item');
                                         item.dataset.contactId = contact.id;
